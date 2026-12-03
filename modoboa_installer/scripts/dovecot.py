@@ -14,6 +14,31 @@ from .. import utils
 from . import base
 
 
+def _copy_mail_file(src, dst):
+    """Copy a mailbox file, keeping the active Sieve script a link."""
+    if os.path.basename(src) == ".dovecot.sieve" and os.path.islink(src):
+        try:
+            os.symlink(os.readlink(src), dst)
+            return dst
+        except OSError:
+            # The backup filesystem may not support links (CIFS, FAT...):
+            # Pigeonhole still runs the script as a plain file
+            pass
+    return shutil.copy2(src, dst)
+
+
+def _dangling_links(directory, names):
+    """Links pointing to nothing worth saving.
+
+    copytree's ignore_dangling_symlinks resolves relative links from the
+    current directory, so it would also skip the active Sieve script.
+    """
+    return [
+        name for name in names
+        if not os.path.exists(os.path.join(directory, name))
+    ]
+
+
 class Dovecot(base.Installer):
     """Dovecot installer."""
 
@@ -348,8 +373,9 @@ class Dovecot(base.Installer):
         dst = os.path.join(path, "mails/")
         if os.path.exists(dst):
             shutil.rmtree(dst)
-        # The active Sieve script of a mailbox is a symbolic link
-        shutil.copytree(home_dir, dst, symlinks=True)
+        # Follow links (a domain may live on another disk)
+        shutil.copytree(home_dir, dst, ignore=_dangling_links,
+                        copy_function=_copy_mail_file)
         utils.success("Mail backup complete!")
 
     def restore(self):
