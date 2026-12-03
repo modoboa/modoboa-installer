@@ -13,6 +13,8 @@ for service in postgresql redis-server uwsgi nginx postfix dovecot \
     systemctl is-active --quiet "$service" || {
         echo "$service is not running"
         systemctl status "$service" --no-pager || true
+        # The status above only shows systemd's restart lines, not why it died
+        journalctl -u "$service" --no-pager -n 100 || true
         exit 1
     }
 done

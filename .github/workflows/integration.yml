@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install a mail server
         run: |
+          # The runner image makes it world-writable, which amavis' taint mode refuses
+          sudo chmod 755 /usr/local/bin
           sudo python3 run.py --force --skip-checks example.test
       - name: Check the mail server
         run: |
