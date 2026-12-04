@@ -1189,10 +1189,16 @@ class DataSafetyTestCase(unittest.TestCase):
         os.symlink("sieve/active.sieve",
                    os.path.join(mailbox, ".dovecot.sieve"))
         os.symlink("sieve/deleted.sieve", os.path.join(mailbox, ".broken"))
+        # A domain moved to another disk by the administrator
+        self.write(os.path.join(self.mkdir("disk", "other.test", "user"),
+                                "message"))
+        os.symlink(os.path.join(self.workdir, "disk", "other.test"),
+                   os.path.join(home_dir, "other.test"))
         self.config.set("dovecot", "home_dir", home_dir)
         archive = self.mkdir("archive")
         Dovecot(self.config, False, None).backup(archive)
         shutil.rmtree(home_dir)
+        shutil.rmtree(os.path.join(self.workdir, "disk"))
 
         dovecot = Dovecot(self.config, False, archive)
         dovecot.mailboxes_owner = "vmail"
@@ -1201,8 +1207,32 @@ class DataSafetyTestCase(unittest.TestCase):
             dovecot.restore()
         self.assertTrue(os.path.islink(
             os.path.join(mailbox, ".dovecot.sieve")))
-        self.assertTrue(os.path.islink(os.path.join(mailbox, ".broken")))
+        self.assertFalse(os.path.lexists(os.path.join(mailbox, ".broken")))
+        self.assertTrue(os.path.isfile(
+            os.path.join(home_dir, "other.test", "user", "message")))
         self.assertIn("chown -hR vmail:vmail", exec_cmd.call_args[0][0])
+
+    def test_mail_backup_without_symbolic_link_support(self):
+        """A backup to a filesystem without links (CIFS...) completes."""
+        import errno
+        from modoboa_installer.scripts.dovecot import Dovecot
+
+        home_dir = self.mkdir("vmail")
+        mailbox = self.mkdir("vmail", "example.test", "user")
+        self.write(os.path.join(self.mkdir("vmail", "example.test", "user",
+                                           "sieve"), "active.sieve"))
+        os.symlink("sieve/active.sieve",
+                   os.path.join(mailbox, ".dovecot.sieve"))
+        self.config.set("dovecot", "home_dir", home_dir)
+        archive = self.mkdir("archive")
+        with patch("os.symlink", side_effect=OSError(
+                errno.EOPNOTSUPP, "Operation not supported")):
+            Dovecot(self.config, False, None).backup(archive)
+        active = os.path.join(
+            archive, "mails", "example.test", "user", ".dovecot.sieve")
+        self.assertFalse(os.path.islink(active))
+        self.assertTrue(os.path.isfile(active))
+        self.assertIn("Mail backup complete!", sys.stdout.getvalue())
 
     def test_restore_without_mails(self):
         """A --no-mail backup leaves existing mailboxes untouched."""
