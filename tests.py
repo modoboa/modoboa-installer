@@ -532,17 +532,23 @@ class RedisTestCase(unittest.TestCase):
         modoboa.user = "modoboa"
         modoboa.home_dir = self.workdir
         modoboa.venv_path = os.path.join(self.workdir, "env")
-        with patch("modoboa_installer.utils.exec_cmd") as exec_cmd:
+        with patch("modoboa_installer.utils.exec_cmd") as exec_cmd, \
+                patch("modoboa_installer.system.add_user_to_group"):
             exec_cmd.return_value = (0, b"")
+
+            def deploy_command():
+                return [call[0][0] for call in exec_cmd.call_args_list
+                        if "deploy instance" in call[0][0]][-1]
+
             modoboa._deploy_instance()
-            self.assertNotIn("--redisurl", exec_cmd.call_args[0][0])
+            self.assertNotIn("--redisurl", deploy_command())
 
             self.set_external_redis("secret")
             shutil.rmtree(os.path.join(self.workdir, "instance"), True)
             modoboa._deploy_instance()
             self.assertIn(
                 "--redisurl 'redis://:secret@redis.example.test:6380/0'",
-                exec_cmd.call_args[0][0])
+                deploy_command())
 
     def test_redisurl_needs_recent_modoboa(self):
         from modoboa_installer import utils
@@ -654,6 +660,11 @@ class AutoconfigTestCase(unittest.TestCase):
             "ssl_certificate /etc/letsencrypt/live/mail.example.test/"
             "fullchain.pem;", self.render_autoconfig_vhost())
 
+    def test_autoconfig_vhost_serves_no_files(self):
+        content = self.render_autoconfig_vhost()
+        self.assertNotIn("root ", content)
+        self.assertIn("location / {\n        return 404;\n    }", content)
+
     def test_allowed_hosts(self):
         from modoboa_installer.scripts.modoboa import Modoboa
 
@@ -755,6 +766,9 @@ class DataSafetyTestCase(unittest.TestCase):
     """Backup, restore and upgrade must neither lose data nor hide failures."""
 
     def setUp(self):
+        patcher = patch("modoboa_installer.system.add_user_to_group")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.workdir = tempfile.mkdtemp()
         self.cfgfile = os.path.join(self.workdir, "installer.cfg")
         sys.stdout = StringIO()
@@ -1577,7 +1591,8 @@ class DatabaseTestCase(unittest.TestCase):
         modoboa.home_dir = self.workdir
         with patch.object(modoboa.backend, "_exec_query") as exec_query, \
                 patch.object(modoboa.backend, "load_sql_file"), \
-                patch.object(modoboa.backend, "grant_right_on_table"):
+                patch.object(modoboa.backend, "grant_right_on_table"), \
+                patch("modoboa_installer.system.add_user_to_group"):
             modoboa._deploy_instance()
         exec_query.assert_called_once_with(
             "DROP VIEW IF EXISTS dkim", "modoboa")
@@ -1601,7 +1616,8 @@ class DatabaseTestCase(unittest.TestCase):
         modoboa.user = "modoboa"
         modoboa.home_dir = self.workdir
         with patch("modoboa_installer.utils.exec_cmd",
-                   side_effect=deploy) as exec_cmd:
+                   side_effect=deploy) as exec_cmd, \
+                patch("modoboa_installer.system.add_user_to_group"):
             modoboa._deploy_instance()
         self.assertTrue(os.path.isfile(os.path.join(media_dir, "logo.png")))
         self.assertIn("chown -R modoboa:modoboa", " ".join(
@@ -1740,7 +1756,8 @@ class SettingsTestCase(unittest.TestCase):
         self.config.set("opendkim", "port", "12346")
         opendkim = Opendkim(self.config, False, None)
         with patch("builtins.open", mock_open()) as opener, \
-                patch("modoboa_installer.utils.mkdir"):
+                patch("modoboa_installer.utils.mkdir"), \
+                patch("modoboa_installer.system.add_user_to_group"):
             opendkim.post_run()
         written = "".join(
             call[0][0] for call in opener().write.call_args_list)
@@ -2247,6 +2264,16 @@ class DryRunTestCase(unittest.TestCase):
                 self.installed("etc/rspamd/local.d/worker-controller.inc"),
                 mode != "upgrade")
         self.assertSecretsProtected()
+        # Not readable by www-data, nor served by a misconfigured vhost
+        for path in [".env", "instance/settings.py"]:
+            self.protect_file.assert_any_call(
+                f"/srv/modoboa/instance/{path}", "modoboa-secrets")
+        dkim_user = "_rspamd" if antispam == "rspamd" else "opendkim"
+        for user in ["modoboa", "vmail", dkim_user]:
+            self.assertIn(
+                f"usermod -a -G modoboa-secrets {user}", self.commands)
+        self.assertNotIn(
+            "usermod -a -G modoboa-secrets www-data", self.commands)
         # Its workers run as users created by the last scripts
         self.assertEqual(self.commands[-2:], [
             "service supervisor restart", "service cron restart"])

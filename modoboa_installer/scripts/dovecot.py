@@ -12,6 +12,7 @@ from .. import system
 from .. import utils
 
 from . import base
+from .modoboa import SECRETS_GROUP
 
 
 def _copy_mail_file(src, dst):
@@ -342,6 +343,8 @@ class Dovecot(base.Installer):
             # Sharing has been disabled since a previous run
             os.remove(acl_conf)
         system.add_user_to_group(self.mailboxes_owner, "dovecot")
+        # Runs a Modoboa worker
+        system.add_user_to_group(self.mailboxes_owner, SECRETS_GROUP)
 
     def restart_daemon(self):
         """Restart daemon process.

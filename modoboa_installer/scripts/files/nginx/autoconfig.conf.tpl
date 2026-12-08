@@ -5,7 +5,6 @@ server {
     listen 443 ssl;
     listen [::]:443 ssl;
     server_name %hostname autodiscover.%domain;
-    root %app_instance_path;
 
     ssl_certificate %autoconfig_tls_cert_file;
     ssl_certificate_key %autoconfig_tls_key_file;
@@ -18,5 +17,10 @@ server {
         include uwsgi_params;
         uwsgi_param UWSGI_SCRIPT instance.wsgi:application;
         uwsgi_pass modoboa;
+    }
+
+    # Nothing else is served from these public hostnames
+    location / {
+        return 404;
     }
 }

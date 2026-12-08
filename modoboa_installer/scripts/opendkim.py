@@ -6,9 +6,11 @@ import shutil
 import stat
 
 from .. import database
+from .. import system
 from .. import utils
 
 from . import base
+from .modoboa import SECRETS_GROUP
 
 
 class Opendkim(base.Installer):
@@ -77,6 +79,8 @@ class Opendkim(base.Installer):
         self.protect_file(
             os.path.join(self.config_dir, "opendkim.conf"),
             self.app_config["user"])
+        # Runs the Modoboa DKIM worker
+        system.add_user_to_group(self.app_config["user"], SECRETS_GROUP)
         params_file = "/etc/default/opendkim"
         pattern = r"s/^(SOCKET=.*)/#\1/"
         utils.exec_cmd(

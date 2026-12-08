@@ -12,6 +12,7 @@ from .. import system
 from . import base
 from . import redis
 from . import install
+from .modoboa import SECRETS_GROUP
 
 
 class Rspamd(base.Installer):
@@ -130,6 +131,8 @@ class Rspamd(base.Installer):
             self.config.get("modoboa", "user"),
             user
         )
+        # Runs the Modoboa DKIM worker
+        system.add_user_to_group(user, SECRETS_GROUP)
         for fname in ["redis.conf", "greylist.conf", "worker-controller.inc"]:
             self.protect_file(
                 os.path.join(self.config_dir, "local.d", fname), user)

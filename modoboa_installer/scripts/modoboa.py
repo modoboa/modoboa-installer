@@ -16,6 +16,8 @@ from .. import utils
 from . import base
 from . import redis
 
+# Users of the Modoboa workers, but not www-data which shares the main group
+SECRETS_GROUP = "modoboa-secrets"
 CONSTRAINTS_URL = "https://github.com/modoboa/modoboa/releases/{}/constraints.txt"
 
 
@@ -211,6 +213,7 @@ class Modoboa(base.Installer):
         if previous_instance:
             self._restore_media(previous_instance, target)
         self._allow_autoconfig_hosts(target)
+        self._protect_secrets(target, previous_instance)
         if self.upgrade and self.opendkim_enabled and self.dbengine == "postgres":
             # Restore view previously deleted
             self.backend.load_sql_file(
@@ -233,6 +236,16 @@ class Modoboa(base.Installer):
             f"chown -R {self.user}:{self.user} {target_dir}",
             "Failed to reset media permissions",
         )
+
+    def _protect_secrets(self, *instances):
+        """Only Modoboa and its workers may read the instance secrets."""
+        utils.exec_or_fail(
+            f"groupadd -f {SECRETS_GROUP}", "Failed to create secrets group")
+        system.add_user_to_group(self.user, SECRETS_GROUP)
+        for instance in filter(None, instances):
+            for name in [".env", "instance/settings.py"]:
+                self.protect_file(
+                    os.path.join(instance, name), SECRETS_GROUP)
 
     def _allow_autoconfig_hosts(self, target):
         """Let Django answer to mail client auto-configuration requests."""
