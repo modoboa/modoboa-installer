@@ -1564,6 +1564,40 @@ class DatabaseTestCase(unittest.TestCase):
             backend.dump_database("modoboa", "modoboa", "secret", "/d.sql")
         self.assertIn("-p 6543", self.commands(exec_cmd)[0])
 
+    # Each "does it exist?" check fails, every other command succeeds
+    @patch("modoboa_installer.utils.exec_cmd",
+           side_effect=lambda cmd, **kw: (int("grep" in cmd), b""))
+    def test_postgres_remote_host(self, exec_cmd):
+        self.config.set("database", "host", "db.example.test")
+        self.config.set("postgres", "user", "admin")
+        self.config.set("postgres", "password", "adminsecret")
+        backend = self.get_backend("postgres")
+        backend.create_user("modoboa", "usersecret")
+        backend.create_database("modoboa", "modoboa")
+        backend.grant_right_on_table("modoboa", "dkim", "opendkim", "select")
+        admin_calls = len(exec_cmd.call_args_list)
+        backend.load_sql_file("modoboa", "modoboa", "dbsecret", "/f.sql")
+        commands = self.commands(exec_cmd)
+        self.assertNotIn("secret", " ".join(commands))
+        for command in commands[:admin_calls]:
+            self.assertIn("-h db.example.test -p 6543 -U admin -w", command)
+        self.assertIn("-U modoboa", commands[-1])
+        for call in exec_cmd.call_args_list:
+            # sudo would drop the environment holding the password
+            self.assertNotIn("sudo_user", call[1])
+        self.assertEqual(
+            exec_cmd.call_args_list[0][1]["env"]["PGPASSWORD"], "adminsecret")
+        self.assertEqual(exec_cmd.call_args[1]["env"]["PGPASSWORD"], "dbsecret")
+
+    # Each "does it exist?" check fails, every other command succeeds
+    @patch("modoboa_installer.utils.exec_cmd",
+           side_effect=lambda cmd, **kw: (int("grep" in cmd), b""))
+    def test_postgres_local_admin_uses_socket(self, exec_cmd):
+        self.get_backend("postgres").create_database("modoboa", "modoboa")
+        for call in exec_cmd.call_args_list:
+            self.assertNotIn("-h ", call[0][0])
+            self.assertEqual(call[1]["sudo_user"], "postgres")
+
     def test_pgpass(self):
         backend = self.get_backend("postgres")
         backend.dbhost = "localhost"
