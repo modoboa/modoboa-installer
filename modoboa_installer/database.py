@@ -9,6 +9,8 @@ from . import package
 from . import system
 from . import utils
 
+LOCAL_HOSTS = ["localhost", "127.0.0.1"]
+
 
 class Database:
     """Common database backend."""
@@ -44,23 +46,42 @@ class PostgreSQL(Database):
         super().__init__(config)
         self._pgpass_done = False
 
+    def _connection(self, dbname=None, dbuser=None, dbpassword=None):
+        """Return the connection options and the exec_cmd arguments.
+
+        Without dbuser, connect as the administrator ([postgres] user).
+        Options start with a space, so they can be empty.
+        """
+        if self.dbhost in LOCAL_HOSTS:
+            kwargs = {"sudo_user": self.dbuser}
+            if dbuser is None:
+                # Peer authentication on the local socket
+                return "", kwargs
+            self._setup_pgpass(dbname, dbuser, dbpassword)
+        else:
+            if dbuser is None:
+                dbuser, dbpassword = self.dbuser, self.dbpassword
+            # sudo would drop the environment holding the password
+            kwargs = {"env": {**os.environ, "PGPASSWORD": dbpassword}}
+        options = " -h {} -p {} -U {} -w".format(
+            self.dbhost, self.dbport, dbuser)
+        return options, kwargs
+
     def _exec_query(self, query, dbname=None, dbuser=None, dbpassword=None):
         """Exec a postgresql query."""
-        cmd = "psql"
+        options, kwargs = self._connection(dbname, dbuser, dbpassword)
+        cmd = "psql{}".format(options)
         if dbname:
             cmd += " -d {}".format(dbname)
-            if dbuser:
-                self._setup_pgpass(dbname, dbuser, dbpassword)
-                cmd += " -h {} -p {} -U {} -w".format(
-                    self.dbhost, self.dbport, dbuser)
-        utils.exec_cmd(cmd, sudo_user=self.dbuser, stdin_data=query + ";\n")
+        utils.exec_cmd(cmd, stdin_data=query + ";\n", **kwargs)
 
     def create_user(self, name, password):
         """Create a user."""
+        options, kwargs = self._connection()
         query = "SELECT 1 FROM pg_roles WHERE rolname='{}'".format(name)
         code, output = utils.exec_cmd(
-            """psql -tAc "{}" | grep -q 1""".format(query),
-            sudo_user=self.dbuser)
+            """psql{} -tAc "{}" | grep -q 1""".format(options, query),
+            **kwargs)
         if not code:
             return
         query = "CREATE USER {} PASSWORD '{}'".format(name, password)
@@ -68,15 +89,15 @@ class PostgreSQL(Database):
 
     def create_database(self, name, owner):
         """Create a database."""
+        options, kwargs = self._connection()
         code, output = utils.exec_cmd(
-            "psql -lqt | cut -d \\| -f 1 | grep -qw {}"
-            .format(name), sudo_user=self.dbuser)
+            "psql{} -lqt | cut -d \\| -f 1 | grep -qw {}"
+            .format(options, name), **kwargs)
         if not code:
             return
         utils.exec_or_fail(
-            "createdb {} -O {}".format(name, owner),
-            "Failed to create database {}".format(name),
-            sudo_user=self.dbuser)
+            "createdb{} {} -O {}".format(options, name, owner),
+            "Failed to create database {}".format(name), **kwargs)
 
     def grant_access(self, dbname, user):
         """Grant access to dbname."""
@@ -93,9 +114,6 @@ class PostgreSQL(Database):
         """Setup .pgpass file."""
         if self._pgpass_done:
             return
-        if self.dbhost not in ["localhost", "127.0.0.1"]:
-            self._pgpass_done = True
-            return
         pw = pwd.getpwnam(self.dbuser)
         target = os.path.join(pw[5], ".pgpass")
         with open(target, "w") as fp:
@@ -108,21 +126,18 @@ class PostgreSQL(Database):
 
     def load_sql_file(self, dbname, dbuser, dbpassword, path):
         """Load SQL file."""
-        self._setup_pgpass(dbname, dbuser, dbpassword)
-        cmd = "psql -h {} -p {} -d {} -U {} -w < {}".format(
-            self.dbhost, self.dbport, dbname, dbuser, path)
-        return utils.exec_cmd(cmd, sudo_user=self.dbuser)
+        options, kwargs = self._connection(dbname, dbuser, dbpassword)
+        cmd = "psql{} -d {} < {}".format(options, dbname, path)
+        return utils.exec_cmd(cmd, **kwargs)
 
     def dump_database(self, dbname, dbuser, dbpassword, path):
         """Dump DB to SQL file."""
         # Reset pgpass since we backup multiple db (different secret set)
         self._pgpass_done = False
-        self._setup_pgpass(dbname, dbuser, dbpassword)
-        cmd = "pg_dump -h {} -p {} -d {} -U {} -O  -w > {}".format(
-            self.dbhost, self.dbport, dbname, dbuser, path)
+        options, kwargs = self._connection(dbname, dbuser, dbpassword)
+        cmd = "pg_dump{} -d {} -O > {}".format(options, dbname, path)
         utils.exec_or_fail(
-            cmd, "Failed to dump database {}".format(dbname),
-            sudo_user=self.dbuser)
+            cmd, "Failed to dump database {}".format(dbname), **kwargs)
 
 
 class MySQL(Database):
