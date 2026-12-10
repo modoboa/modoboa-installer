@@ -1175,6 +1175,50 @@ class DataSafetyTestCase(unittest.TestCase):
         self.assertFalse(os.path.exists(
             os.path.join(self.workdir, "instance.old")))
 
+    def run_upgrade_with_dkim_view(self, deploy_code, sql_code):
+        """Return the commands run by an upgrade with an OpenDKIM view."""
+        from modoboa_installer import utils
+
+        def exec_cmd(cmd, **kwargs):
+            if "deploy instance" in cmd:
+                return deploy_code, b"migration failed"
+            if "dkim_view_postgres.sql" in cmd:
+                return sql_code, b"psql error"
+            return 0, b""
+
+        self.config.set("opendkim", "enabled", "true")
+        modoboa = self.get_modoboa(upgrade=True)
+        with patch("modoboa_installer.utils.exec_cmd",
+                   side_effect=exec_cmd) as mock, \
+                patch.object(modoboa.backend, "_setup_pgpass"):
+            try:
+                modoboa._deploy_instance()
+            except utils.FatalError as inst:
+                error = str(inst)
+            else:
+                error = None
+        return [call[0][0] + call[1].get("stdin_data", "")
+                for call in mock.call_args_list], error
+
+    def test_upgrade_restores_dkim_view(self):
+        commands, error = self.run_upgrade_with_dkim_view(0, 0)
+        self.assertIsNone(error)
+        sql = [cmd for cmd in commands if "dkim_view_postgres.sql" in cmd]
+        self.assertEqual(len(sql), 1)
+        self.assertTrue(os.path.isfile(sql[0].split("< ")[-1]))
+        self.assertTrue(any(
+            "GRANT SELECT ON dkim TO opendkim" in cmd for cmd in commands))
+
+    def test_failed_upgrade_restores_dkim_view(self):
+        commands, error = self.run_upgrade_with_dkim_view(1, 0)
+        self.assertEqual(error, "migration failed")
+        self.assertTrue(any(
+            "GRANT SELECT ON dkim TO opendkim" in cmd for cmd in commands))
+
+    def test_dkim_view_restore_failure_is_reported(self):
+        commands, error = self.run_upgrade_with_dkim_view(0, 1)
+        self.assertIn("psql error", error)
+
     def test_successful_upgrade_keeps_previous_instance(self):
         self.config.set("opendkim", "enabled", "false")
         self.write(os.path.join(self.mkdir("instance"), "settings.py"))
@@ -1590,7 +1634,8 @@ class DatabaseTestCase(unittest.TestCase):
         modoboa.user = "modoboa"
         modoboa.home_dir = self.workdir
         with patch.object(modoboa.backend, "_exec_query") as exec_query, \
-                patch.object(modoboa.backend, "load_sql_file"), \
+                patch.object(modoboa.backend, "load_sql_file",
+                             return_value=(0, b"")), \
                 patch.object(modoboa.backend, "grant_right_on_table"), \
                 patch("modoboa_installer.system.add_user_to_group"):
             modoboa._deploy_instance()

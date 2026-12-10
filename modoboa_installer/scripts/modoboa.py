@@ -192,7 +192,11 @@ class Modoboa(base.Installer):
                     self.config.get("amavis", "dbname")
                 )
             ]
-        if self.upgrade and self.opendkim_enabled and self.dbengine == "postgres":
+        dkim_view = (
+            self.upgrade and self.opendkim_enabled and
+            self.dbengine == "postgres"
+        )
+        if dkim_view:
             # Drop dkim view to prevent an error during migration (2.0)
             self.backend._exec_query("DROP VIEW IF EXISTS dkim", self.dbname)
         code, output = utils.exec_cmd(
@@ -200,10 +204,13 @@ class Modoboa(base.Installer):
                 prefix, " ".join(args)),
             sudo_user=self.user, cwd=self.home_dir)
         output = output.decode()
+        if code and previous_instance:
+            shutil.rmtree(target, ignore_errors=True)
+            os.rename(previous_instance, target)
+        if dkim_view:
+            # Also after a failed deployment: OpenDKIM cannot work without it
+            self._restore_dkim_view()
         if code:
-            if previous_instance:
-                shutil.rmtree(target, ignore_errors=True)
-                os.rename(previous_instance, target)
             raise utils.FatalError(output)
         match = re.search(
             r"^Initial password for \S+: (\S+)$", output, re.MULTILINE)
@@ -214,16 +221,24 @@ class Modoboa(base.Installer):
             self._restore_media(previous_instance, target)
         self._allow_autoconfig_hosts(target)
         self._protect_secrets(target, previous_instance)
-        if self.upgrade and self.opendkim_enabled and self.dbengine == "postgres":
-            # Restore view previously deleted
-            self.backend.load_sql_file(
-                self.dbname, self.dbuser, self.dbpasswd,
-                self.get_file_path("dkim_view_{}.sql".format(self.dbengine))
-            )
-            self.backend.grant_right_on_table(
-                self.dbname, "dkim", self.config.get("opendkim", "dbuser"),
-                "SELECT"
-            )
+
+    def _restore_dkim_view(self):
+        """Create again the view dropped before the migrations."""
+        code, output = self.backend.load_sql_file(
+            self.dbname, self.dbuser, self.dbpasswd,
+            # The SQL file belongs to the opendkim script
+            os.path.join(
+                os.path.dirname(__file__), "files", "opendkim",
+                "dkim_view_{}.sql".format(self.dbengine))
+        )
+        if code:
+            raise utils.FatalError(
+                "Failed to restore the dkim view used by OpenDKIM: {}"
+                .format(output.decode()))
+        self.backend.grant_right_on_table(
+            self.dbname, "dkim", self.config.get("opendkim", "dbuser"),
+            "SELECT"
+        )
 
     def _restore_media(self, previous_instance, target):
         """Files uploaded by users do not come with a new instance."""
