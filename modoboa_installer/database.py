@@ -106,8 +106,10 @@ class PostgreSQL(Database):
             .format(options, name), **kwargs)
         if not code:
             return
+        # template1 follows the system locale and may be LATIN1 (#488)
         utils.exec_or_fail(
-            "createdb{} {} -O {}".format(options, name, owner),
+            "createdb{} -E UTF8 -T template0 --locale=C.UTF-8 {} -O {}"
+            .format(options, name, owner),
             "Failed to create database {}".format(name), **kwargs)
 
     def grant_access(self, dbname, user):
