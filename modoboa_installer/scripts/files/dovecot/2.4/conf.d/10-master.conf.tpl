@@ -89,13 +89,13 @@ service imap {
   # Max. number of IMAP processes (connections)
   #process_limit = 1024
 
-  executable = imap postlogin
+  %{postlogin_comment}executable = imap postlogin
 }
 
 service pop3 {
   # Max. number of POP3 processes (connections)
   #process_limit = 1024
-  executable = pop3 postlogin
+  %{postlogin_comment}executable = pop3 postlogin
 }
 
 service submission {
@@ -103,12 +103,13 @@ service submission {
   #process_limit = 1024
 }
 
-service postlogin {
-  executable = script-login /usr/local/bin/postlogin.sh
-  user = %modoboa_user
-  unix_listener postlogin {
-  }
-}
+# Replaced by the last_login plugin (15-last-login.conf) with Modoboa >= 2.14.1
+%{postlogin_comment}service postlogin {
+%{postlogin_comment}  executable = script-login /usr/local/bin/postlogin.sh
+%{postlogin_comment}  user = %modoboa_user
+%{postlogin_comment}  unix_listener postlogin {
+%{postlogin_comment}  }
+%{postlogin_comment}}
 
 service stats {
   # To allow modoboa to access available cipher list.

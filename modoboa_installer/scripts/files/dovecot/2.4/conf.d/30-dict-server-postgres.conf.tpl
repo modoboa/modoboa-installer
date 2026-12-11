@@ -79,6 +79,28 @@ dict_server {
       }
     }
   }
+  # Last IMAP/POP3 logins (15-last-login.conf). Table created by Modoboa.
+  dict last_login {
+    driver = sql
+    sql_driver = %db_driver
+    hostname = %dbhost
+
+    dict_map shared/last-login/$service/$remote_ip/$user {
+      sql_table = core_maillogin
+      value_field last_access {
+        type = uint
+      }
+      key_field service {
+        value = $service
+      }
+      key_field remote_ip {
+        value = $remote_ip
+      }
+      key_field username {
+        value = $user
+      }
+    }
+  }
 }
 
 quota_clone {
