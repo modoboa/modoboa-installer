@@ -1351,30 +1351,6 @@ class DataSafetyTestCase(unittest.TestCase):
         protect_file.assert_any_call(
             "/etc/dovecot/conf.d/auth-sql.conf.ext", "vmail")
 
-    def test_postlogin_db_credentials(self):
-        """The postlogin script reads the password from its own file."""
-        from modoboa_installer.scripts.dovecot import Dovecot
-
-        self.config.set("modoboa", "home_dir", self.workdir)
-        self.config.set("modoboa", "dbpassword", 'a:b\\c"d')
-        self.config.set("database", "host", "db.example.test")
-        expected = {
-            "postgres": (".pgpass", "db.example.test:5432:modoboa:modoboa:"
-                         "a\\:b\\\\c\"d\n"),
-            "mysql": (".my.cnf", '[client]\npassword="a:b\\\\c\\"d"\n'),
-        }
-        for engine, (name, content) in expected.items():
-            self.config.set("database", "engine", engine)
-            dovecot = Dovecot(self.config, False, None)
-            with patch.object(dovecot, "protect_file") as protect_file:
-                dovecot._install_db_credentials()
-            path = os.path.join(self.workdir, name)
-            with open(path) as fp:
-                self.assertEqual(fp.read(), content)
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-            protect_file.assert_called_once_with(
-                path, "modoboa", 0o600, owner="modoboa")
-
     def test_old_files_are_private(self):
         from modoboa_installer import utils
 
@@ -1640,8 +1616,28 @@ class DatabaseTestCase(unittest.TestCase):
                    return_value=(0, 0, 1000, 1000, 0, self.workdir, "")), \
                 patch("os.chown"):
             backend._setup_pgpass("modoboa", "dbuser", "secret")
-        with open(os.path.join(self.workdir, ".pgpass")) as fp:
-            self.assertEqual(fp.read(), "localhost:*:modoboa:dbuser:secret\n")
+        path = os.path.join(self.workdir, ".pgpass")
+        with open(path) as fp:
+            self.assertEqual(fp.read(), "localhost:{}:modoboa:dbuser:secret\n"
+                             .format(backend.dbport))
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_credentials_file(self):
+        """Special characters of the password are escaped."""
+        self.config.set("database", "host", "db.example.test")
+        expected = {
+            "postgres": (".pgpass", "db.example.test:6543:modoboa:modoboa:"
+                         "a\\:b\\\\c\"d\n"),
+            "mysql": (".my.cnf", '[client]\npassword="a:b\\\\c\\"d"\n'),
+        }
+        for engine, (name, content) in expected.items():
+            backend = self.get_backend(engine)
+            path = backend.write_credentials_file(
+                self.workdir, "modoboa", "modoboa", 'a:b\\c"d')
+            self.assertEqual(path, os.path.join(self.workdir, name))
+            with open(path) as fp:
+                self.assertEqual(fp.read(), content)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
     def test_exec_cmd_stdin(self):
         """Run the real command: the module-level patch hides it."""

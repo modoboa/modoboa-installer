@@ -284,25 +284,16 @@ class Dovecot(base.Installer):
     @property
     def db_credentials_path(self):
         """File holding the password used by the postlogin script."""
-        name = ".pgpass" if self.dbengine == "postgres" else ".my.cnf"
-        return os.path.join(self.config.get("modoboa", "home_dir"), name)
+        return os.path.join(self.config.get("modoboa", "home_dir"),
+                            self.backend.credentials_file)
 
     def _install_db_credentials(self):
         """Let the postlogin script reach the database, even remote."""
-        password = self.config.get("modoboa", "dbpassword")
-        if self.dbengine == "postgres":
-            password = password.replace("\\", "\\\\").replace(":", "\\:")
-            content = "{}:{}:{}:{}:{}\n".format(
-                self.dbhost, self.dbport,
-                self.config.get("modoboa", "dbname"),
-                self.config.get("modoboa", "dbuser"), password)
-        else:
-            password = password.replace("\\", "\\\\").replace('"', '\\"')
-            content = f'[client]\npassword="{password}"\n'
-        path = self.db_credentials_path
-        # Never readable by others, not even before protect_file
-        with open(path, "w", opener=lambda p, f: os.open(p, f, 0o600)) as fp:
-            fp.write(content)
+        path = self.backend.write_credentials_file(
+            self.config.get("modoboa", "home_dir"),
+            self.config.get("modoboa", "dbname"),
+            self.config.get("modoboa", "dbuser"),
+            self.config.get("modoboa", "dbpassword"))
         user = self.config.get("modoboa", "user")
         # Both clients ignore it unless only its owner can read it
         self.protect_file(path, user, 0o600, owner=user)
