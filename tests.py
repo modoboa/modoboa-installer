@@ -56,6 +56,17 @@ class ConfigFileTestCase(unittest.TestCase):
             "example.test"])
         self.assertTrue(os.path.exists(self.cfgfile))
 
+    def test_umask_reset(self):
+        """A restrictive umask must not leak into deployed files (#281)."""
+        os.umask(0o077)
+        with open(os.devnull, "w") as fp:
+            sys.stdout = fp
+            run.main([
+                "--stop-after-configfile-check",
+                "--configfile", self.cfgfile,
+                "example.test"])
+        self.assertEqual(os.umask(0o022), 0o022)
+
     def test_razor_follows_amavis(self):
         """Razor is enabled with Amavis, which configures SpamAssassin to use it."""
         with open(os.devnull, "w") as fp:
