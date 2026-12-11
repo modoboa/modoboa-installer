@@ -1351,6 +1351,30 @@ class DataSafetyTestCase(unittest.TestCase):
         protect_file.assert_any_call(
             "/etc/dovecot/conf.d/auth-sql.conf.ext", "vmail")
 
+    def test_postlogin_db_credentials(self):
+        """The postlogin script reads the password from its own file."""
+        from modoboa_installer.scripts.dovecot import Dovecot
+
+        self.config.set("modoboa", "home_dir", self.workdir)
+        self.config.set("modoboa", "dbpassword", 'a:b\\c"d')
+        self.config.set("database", "host", "db.example.test")
+        expected = {
+            "postgres": (".pgpass", "db.example.test:5432:modoboa:modoboa:"
+                         "a\\:b\\\\c\"d\n"),
+            "mysql": (".my.cnf", '[client]\npassword="a:b\\\\c\\"d"\n'),
+        }
+        for engine, (name, content) in expected.items():
+            self.config.set("database", "engine", engine)
+            dovecot = Dovecot(self.config, False, None)
+            with patch.object(dovecot, "protect_file") as protect_file:
+                dovecot._install_db_credentials()
+            path = os.path.join(self.workdir, name)
+            with open(path) as fp:
+                self.assertEqual(fp.read(), content)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            protect_file.assert_called_once_with(
+                path, "modoboa", 0o600, owner="modoboa")
+
     def test_old_files_are_private(self):
         from modoboa_installer import utils
 
@@ -1698,6 +1722,7 @@ class DatabaseTestCase(unittest.TestCase):
         dovecot.mailboxes_owner = "vmail"
         with patch("modoboa_installer.utils.copy_file") as copy_file, \
                 patch("modoboa_installer.system.add_user_to_group"), \
+                patch.object(dovecot, "_install_db_credentials"), \
                 patch.object(dovecot, "protect_file"):
             dovecot.post_run()
         copied = [call[0][0] for call in copy_file.call_args_list]
@@ -2311,6 +2336,12 @@ class DryRunTestCase(unittest.TestCase):
         ]
         for path in expected:
             self.assertTrue(self.installed(path), path)
+        # Read by the postlogin script, which holds no password itself
+        credentials = "/srv/modoboa/" + (
+            ".pgpass" if engine == "postgres" else ".my.cnf")
+        self.assertTrue(self.installed(credentials.lstrip("/")))
+        self.protect_file.assert_any_call(
+            credentials, "modoboa", 0o600, owner="modoboa")
         if antispam == "rspamd":
             # The password is only generated on demand during an upgrade
             self.assertEqual(
