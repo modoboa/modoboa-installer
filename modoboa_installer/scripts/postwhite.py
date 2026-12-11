@@ -30,15 +30,19 @@ class Postwhite(base.Installer):
         target = os.path.join(target_dir, os.path.basename(url))
         if os.path.exists(target):
             os.unlink(target)
-        utils.exec_cmd("wget {}".format(url), cwd=target_dir)
+        utils.exec_or_fail(
+            "wget -O {} {}".format(target, url),
+            "Failed to download {}".format(url), cwd=target_dir)
         app_name = os.path.basename(repository)
         archive_dir = os.path.join(target_dir, app_name)
         if os.path.exists(archive_dir):
             shutil.rmtree(archive_dir)
-        utils.exec_cmd("unzip {}.zip".format(commit), cwd=target_dir)
-        utils.exec_cmd(
+        utils.exec_or_fail(
+            "unzip {}".format(target),
+            "Failed to extract {}".format(target), cwd=target_dir)
+        utils.exec_or_fail(
             "mv {name}-{commit} {name}".format(name=app_name, commit=commit),
-            cwd=target_dir)
+            "Failed to install {}".format(app_name), cwd=target_dir)
         os.unlink(target)
         return archive_dir
 

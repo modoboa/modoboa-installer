@@ -55,7 +55,9 @@ class Postfix(base.Installer):
                 "https://raw.githubusercontent.com/internetstandards/"
                 f"dhe_groups/{DHE_GROUPS_COMMIT}/{file_name}"
             )
-            utils.exec_cmd(f"wget {url}", cwd=self.config_dir)
+            utils.exec_or_fail(
+                f"wget {url}", f"Failed to download {url}",
+                cwd=self.config_dir)
 
     def post_run(self):
         """Additional tasks."""

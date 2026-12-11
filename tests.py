@@ -1868,11 +1868,19 @@ class SettingsTestCase(unittest.TestCase):
             installer.install_from_archive(
                 "https://example.test/repo", "abc123", self.workdir)
         commands = [call[0][0] for call in exec_cmd.call_args_list]
+        archive = os.path.join(self.workdir, "abc123.zip")
         self.assertEqual(commands, [
-            "wget https://example.test/repo/archive/abc123.zip",
-            "unzip abc123.zip",
+            "wget -O {} https://example.test/repo/archive/abc123.zip".format(
+                archive),
+            "unzip {}".format(archive),
             "mv repo-abc123 repo",
         ])
+        # A failed download must stop here, not on a missing file (#524)
+        with patch("modoboa_installer.utils.exec_cmd",
+                   return_value=(4, b"unable to resolve host")):
+            with self.assertRaisesRegex(utils.FatalError, "resolve host"):
+                installer.install_from_archive(
+                    "https://example.test/repo", "abc123", self.workdir)
         postfix = Postfix(self.config, False, None)
         with patch("modoboa_installer.utils.exec_cmd",
                    return_value=(0, b"")) as exec_cmd, \
