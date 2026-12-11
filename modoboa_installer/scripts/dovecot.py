@@ -108,9 +108,9 @@ class Dovecot(base.Installer):
 
     @property
     def last_login_plugin(self) -> bool:
-        """Dovecot writes the last logins to a table of Modoboa >= 2.15."""
+        """Dovecot writes the last logins to a table of Modoboa >= 2.14.1."""
         if not hasattr(self, "_last_login_plugin"):
-            self._last_login_plugin = self.modoboa_version_at_least(2, 15)
+            self._last_login_plugin = self.modoboa_version_at_least(2, 14, 1)
         return self._last_login_plugin
 
     def setup_user(self):

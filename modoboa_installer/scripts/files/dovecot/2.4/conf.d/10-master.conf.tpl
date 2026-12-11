@@ -103,7 +103,7 @@ service submission {
   #process_limit = 1024
 }
 
-# Replaced by the last_login plugin (15-last-login.conf) with Modoboa >= 2.15
+# Replaced by the last_login plugin (15-last-login.conf) with Modoboa >= 2.14.1
 %{postlogin_comment}service postlogin {
 %{postlogin_comment}  executable = script-login /usr/local/bin/postlogin.sh
 %{postlogin_comment}  user = %modoboa_user

@@ -1902,6 +1902,27 @@ class SettingsTestCase(unittest.TestCase):
         dovecot._last_login_plugin = False
         return " ".join(dovecot.get_config_files())
 
+    def test_modoboa_version_at_least(self):
+        from modoboa_installer.scripts.dovecot import Dovecot
+
+        dovecot = Dovecot(self.config, False, None)
+        for installed, expected in [
+                ([2, 14, 0], False),
+                ([2, 14, 1], True),
+                ([2, 14, "1rc1"], True),
+                ([2, 14, 1, "dev3+gabc"], True),
+                ([2, 15], True),
+                ([2, 13, 5], False)]:
+            with patch("modoboa_installer.python.get_package_version",
+                       return_value=installed):
+                self.assertEqual(
+                    dovecot.modoboa_version_at_least(2, 14, 1), expected,
+                    installed)
+                # Without a patch, only major and minor count
+                self.assertEqual(
+                    dovecot.modoboa_version_at_least(2, 14),
+                    installed[:2] >= [2, 14], installed)
+
     def test_move_spam_to_junk(self):
         self.assertIn("spam-to-junk.sieve", self.get_dovecot_files())
         self.config.set("dovecot", "move_spam_to_junk", "false")
@@ -2443,7 +2464,7 @@ class DryRunTestCase(unittest.TestCase):
         credentials = "/srv/modoboa/" + (
             ".pgpass" if engine == "postgres" else ".my.cnf")
         last_login_plugin = tuple(
-            int(n) for n in self.modoboa_version.split(".")[:2]) >= (2, 15)
+            int(n) for n in self.modoboa_version.split(".")) >= (2, 14, 1)
         self.assertEqual(
             self.installed("usr/local/bin/postlogin.sh"), not last_login_plugin)
         self.assertEqual(
@@ -2495,8 +2516,8 @@ class DryRunTestCase(unittest.TestCase):
                 self.check_install(*case)
 
     def test_last_login_plugin(self):
-        """Modoboa 2.15 lets Dovecot write the last logins itself."""
-        self.modoboa_version = "2.15.0"
+        """Modoboa 2.14.1 lets Dovecot write the last logins itself."""
+        self.modoboa_version = "2.14.1"
         for case in itertools.product(
                 ["postgres", "mysql"], ["2.3.21", "2.4.1"]):
             with self.subTest(case=case):

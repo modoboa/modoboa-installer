@@ -1,6 +1,7 @@
 """Base classes."""
 
 import os
+import re
 import shutil
 import sys
 from typing import Optional
@@ -45,14 +46,23 @@ class Installer:
         self.dbuser = self.config.get(self.appname, "dbuser")
         self.dbpasswd = self.config.get(self.appname, "dbpassword")
 
-    def modoboa_version_at_least(self, major: int, minor: int) -> bool:
+    def modoboa_version_at_least(
+            self, major: int, minor: int, patch: int = 0) -> bool:
         """Check the version of the installed modoboa package."""
         modoboa_version = python.get_package_version(
             "modoboa",
             self.config.get("modoboa", "venv_path"),
             sudo_user=self.config.get("modoboa", "user")
             )
-        return (int(modoboa_version[0]), int(modoboa_version[1])) >= (major, minor)
+        # A pre-release (1rc1) counts as its release
+        installed_patch = re.match(
+            r"\d*", str(modoboa_version[2]) if len(modoboa_version) > 2 else ""
+        ).group()
+        return (
+            int(modoboa_version[0]),
+            int(modoboa_version[1]),
+            int(installed_patch or 0),
+        ) >= (major, minor, patch)
 
     @property
     def modoboa_2_2_or_greater(self) -> bool:
