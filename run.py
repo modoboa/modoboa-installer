@@ -144,6 +144,8 @@ def parser_setup(input_args):
 def main(input_args):
     """Install process."""
     args = parser_setup(input_args)
+    # A restrictive umask (e.g. 077) would hide static files from nginx (#281)
+    os.umask(0o022)
 
     if args.debug:
         utils.ENV["debug"] = True
