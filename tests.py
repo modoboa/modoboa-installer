@@ -963,7 +963,10 @@ class DataSafetyTestCase(unittest.TestCase):
         with patch("modoboa_installer.utils.exec_cmd",
                    side_effect=[(1, b""), (0, b"")]) as exec_cmd:
             backend.create_database("modoboa", "modoboa")
-        self.assertIn("createdb modoboa", exec_cmd.call_args[0][0])
+        # UTF8 whatever the system locale (#488)
+        self.assertIn(
+            "createdb -E UTF8 -T template0 --locale=C.UTF-8 modoboa",
+            exec_cmd.call_args[0][0])
         # Not found, and creation fails
         with patch("modoboa_installer.utils.exec_cmd",
                    side_effect=[(1, b""), (1, b"no space left")]):
