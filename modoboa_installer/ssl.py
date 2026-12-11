@@ -28,6 +28,10 @@ class CertificateBackend:
         """Create a certificate."""
         pass
 
+    def upgrade_cert(self):
+        """Complete certificates created by an older installer."""
+        pass
+
 
 class ManualCertificate(CertificateBackend):
     """Use certificate provided."""
@@ -132,6 +136,32 @@ class LetsEncryptCertificate(CertificateBackend):
         ):
             package.backend.install("python3-certbot-nginx")
 
+    def generate_autoconfig_cert(self, authenticator):
+        """Create the auto-configuration certificate, return success."""
+        # Separate certificate: missing DNS records must not block the main one
+        code, _output = utils.exec_cmd(
+            "certbot certonly -n --{} --cert-name {} -d {} -m {} "
+            "--agree-tos".format(
+                authenticator, self.autoconfig_names[0],
+                " -d ".join(self.autoconfig_names),
+                self.config.get("letsencrypt", "email")))
+        if code:
+            utils.printcolor(
+                "Failed to generate a certificate for {}, check their DNS "
+                "records. Mail clients will get their configuration over "
+                "HTTP only.".format(" and ".join(self.autoconfig_names)),
+                utils.YELLOW)
+            return False
+        self._use_autoconfig_cert()
+        return True
+
+    def upgrade_cert(self):
+        """Add the auto-configuration certificate if it is missing."""
+        if self.config.has_option("general", "autoconfig_tls_cert_file"):
+            return
+        # nginx already holds port 80, and renews certificates this way
+        self.generate_autoconfig_cert("nginx")
+
     def generate_cert(self):
         """Create a certificate."""
         utils.printcolor(
@@ -149,21 +179,8 @@ class LetsEncryptCertificate(CertificateBackend):
             fp.write("0 */12 * * * root certbot renew "
                      "--quiet\n")
         lineages = [self.hostname]
-        # Separate certificate: missing DNS records must not block the main one
-        code, _output = utils.exec_cmd(
-            "certbot certonly -n --standalone --cert-name {} -d {} -m {} "
-            "--agree-tos".format(
-                self.autoconfig_names[0], " -d ".join(self.autoconfig_names),
-                self.config.get("letsencrypt", "email")))
-        if code:
-            utils.printcolor(
-                "Failed to generate a certificate for {}, check their DNS "
-                "records. Mail clients will get their configuration over "
-                "HTTP only.".format(" and ".join(self.autoconfig_names)),
-                utils.YELLOW)
-        else:
+        if self.generate_autoconfig_cert("standalone"):
             lineages.append(self.autoconfig_names[0])
-            self._use_autoconfig_cert()
         pattern = "s/authenticator = standalone/authenticator = nginx/"
         for lineage in lineages:
             cfg_file = "/etc/letsencrypt/renewal/{}.conf".format(lineage)
