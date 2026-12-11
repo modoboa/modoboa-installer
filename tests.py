@@ -1794,6 +1794,7 @@ class DatabaseTestCase(unittest.TestCase):
         dovecot = Dovecot(self.config, False, None)
         dovecot._version = "2.4"
         dovecot._sharing_enabled = False
+        dovecot._last_login_plugin = False
         dovecot.mailboxes_owner = "vmail"
         with patch("modoboa_installer.utils.copy_file") as copy_file, \
                 patch("modoboa_installer.system.add_user_to_group"), \
@@ -1803,6 +1804,32 @@ class DatabaseTestCase(unittest.TestCase):
         copied = [call[0][0] for call in copy_file.call_args_list]
         self.assertTrue(copied)
         self.assertEqual([f for f in copied if f.endswith(".tpl")], [])
+
+    def test_dovecot_last_login_cleanup(self):
+        """Files of the other last login method go."""
+        from modoboa_installer.scripts.dovecot import Dovecot
+
+        dovecot = Dovecot(self.config, False, None)
+        dovecot._version = "2.4"
+        dovecot._sharing_enabled = True
+        dovecot.mailboxes_owner = "vmail"
+        removed = {}
+        for plugin in [True, False]:
+            dovecot._last_login_plugin = plugin
+            with patch("modoboa_installer.utils.copy_file"), \
+                    patch("modoboa_installer.utils.exec_cmd"), \
+                    patch("modoboa_installer.system.add_user_to_group"), \
+                    patch.object(dovecot, "_install_db_credentials"), \
+                    patch.object(dovecot, "protect_file"), \
+                    patch("os.path.isfile", return_value=True), \
+                    patch("os.remove") as remove:
+                dovecot.post_run()
+            removed[plugin] = [call[0][0] for call in remove.call_args_list]
+        self.assertIn("/usr/local/bin/postlogin.sh", removed[True])
+        self.assertIn(dovecot.db_credentials_path, removed[True])
+        self.assertNotIn("/etc/dovecot/conf.d/15-last-login.conf", removed[True])
+        self.assertIn("/etc/dovecot/conf.d/15-last-login.conf", removed[False])
+        self.assertNotIn("/usr/local/bin/postlogin.sh", removed[False])
 
 
 class DistributionTestCase(unittest.TestCase):
@@ -1872,6 +1899,7 @@ class SettingsTestCase(unittest.TestCase):
         dovecot = Dovecot(self.config, False, None)
         dovecot._version = "2.4"
         dovecot._sharing_enabled = False
+        dovecot._last_login_plugin = False
         return " ".join(dovecot.get_config_files())
 
     def test_move_spam_to_junk(self):
@@ -2294,6 +2322,7 @@ class DryRunTestCase(unittest.TestCase):
             "--configfile", self.cfgfile,
             "example.test"])
         self.versions = {"amavisd-new": "2.13.0", "spamassassin": "4.0.1"}
+        self.modoboa_version = "2.12.0"
         backend = MagicMock()
         backend.install_many.return_value = (0, b"")
         backend.get_installed_version.side_effect = self.versions.get
@@ -2321,7 +2350,7 @@ class DryRunTestCase(unittest.TestCase):
     def fake_exec_cmd(self, cmd, **kwargs):
         self.commands.append(cmd)
         if " show " in cmd:
-            return 0, b"Name: modoboa\nVersion: 2.12.0\n"
+            return 0, f"Name: modoboa\nVersion: {self.modoboa_version}\n".encode()
         if cmd.startswith("rspamadm pw"):
             return 0, self.CONTROLLER_HASH.encode()
         return 0, b""
@@ -2403,7 +2432,6 @@ class DryRunTestCase(unittest.TestCase):
             sys.stdout.getvalue())
         expected = [
             "etc/postfix/main.cf",
-            "usr/local/bin/postlogin.sh",
             "etc/dovecot/conf.d/auth-sql.conf.ext" if dovecot == "2.4.1"
             else "etc/dovecot/dovecot-sql.conf.ext",
             "etc/amavis/conf.d/50-user" if antispam == "amavis"
@@ -2414,9 +2442,23 @@ class DryRunTestCase(unittest.TestCase):
         # Read by the postlogin script, which holds no password itself
         credentials = "/srv/modoboa/" + (
             ".pgpass" if engine == "postgres" else ".my.cnf")
-        self.assertTrue(self.installed(credentials.lstrip("/")))
-        self.protect_file.assert_any_call(
-            credentials, "modoboa", 0o600, owner="modoboa")
+        last_login_plugin = tuple(
+            int(n) for n in self.modoboa_version.split(".")[:2]) >= (2, 15)
+        self.assertEqual(
+            self.installed("usr/local/bin/postlogin.sh"), not last_login_plugin)
+        self.assertEqual(
+            self.installed(credentials.lstrip("/")), not last_login_plugin)
+        self.assertEqual(
+            self.installed("etc/dovecot/conf.d/15-last-login.conf"),
+            last_login_plugin)
+        with open(os.path.join(
+                self.rootfs, "etc/dovecot/conf.d/10-master.conf")) as fp:
+            master = fp.read()
+        self.assertEqual(
+            "\nservice postlogin {" in master, not last_login_plugin)
+        if not last_login_plugin:
+            self.protect_file.assert_any_call(
+                credentials, "modoboa", 0o600, owner="modoboa")
         if antispam == "rspamd":
             # The password is only generated on demand during an upgrade
             self.assertEqual(
@@ -2451,6 +2493,15 @@ class DryRunTestCase(unittest.TestCase):
                 ["self-signed", "letsencrypt"]):
             with self.subTest(case=case):
                 self.check_install(*case)
+
+    def test_last_login_plugin(self):
+        """Modoboa 2.15 lets Dovecot write the last logins itself."""
+        self.modoboa_version = "2.15.0"
+        for case in itertools.product(
+                ["postgres", "mysql"], ["2.3.21", "2.4.1"]):
+            with self.subTest(case=case):
+                self.check_install(
+                    "rspamd", *case, "install", "self-signed")
 
 
 if __name__ == "__main__":

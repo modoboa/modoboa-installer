@@ -106,6 +106,13 @@ class Dovecot(base.Installer):
                 self._sharing_enabled = False
         return self._sharing_enabled
 
+    @property
+    def last_login_plugin(self) -> bool:
+        """Dovecot writes the last logins to a table of Modoboa >= 2.15."""
+        if not hasattr(self, "_last_login_plugin"):
+            self._last_login_plugin = self.modoboa_version_at_least(2, 15)
+        return self._last_login_plugin
+
     def setup_user(self):
         """Setup mailbox user."""
         super().setup_user()
@@ -137,9 +144,14 @@ class Dovecot(base.Installer):
     def get_config_files(self) -> list[str]:
         """Additional config files."""
         _config_files = self._get_config_files_for_version(self.version)
-        _config_files.append(
-            f"postlogin-{self.dbengine}.sh=/usr/local/bin/postlogin.sh"
-        )
+        if self.last_login_plugin:
+            _config_files.append(
+                f"{self.version}/conf.d/15-last-login.conf=conf.d/15-last-login.conf"
+            )
+        else:
+            _config_files.append(
+                f"postlogin-{self.dbengine}.sh=/usr/local/bin/postlogin.sh"
+            )
         # Always needed: it also holds the location of users' Sieve scripts
         _config_files.append(
             f"{self.version}/conf.d/90-sieve.conf=conf.d/90-sieve.conf"
@@ -223,6 +235,7 @@ class Dovecot(base.Installer):
                 ),
                 "oauth2_introspection_url": oauth2_introspection_url,
                 "radicale_user": self.config.get("radicale", "user"),
+                "postlogin_comment": "#" if self.last_login_plugin else "",
                 "self_signed_comment": (
                     "" if self.config.get("certificate", "type") == "self-signed"
                     else "#"
@@ -320,9 +333,14 @@ class Dovecot(base.Installer):
         for f in glob.glob(f"{self.get_file_path(f'{self.version}/conf.d')}/*"):
             if os.path.isfile(f) and not f.endswith(".tpl"):
                 utils.copy_file(f, "{}/conf.d".format(self.config_dir))
-        # Make postlogin script executable
-        utils.exec_cmd("chmod +x /usr/local/bin/postlogin.sh")
-        self._install_db_credentials()
+        if self.last_login_plugin:
+            # Left by a previous run: the credentials hold the password
+            for path in ["/usr/local/bin/postlogin.sh", self.db_credentials_path]:
+                if os.path.isfile(path):
+                    os.remove(path)
+        else:
+            utils.exec_cmd("chmod +x /usr/local/bin/postlogin.sh")
+            self._install_db_credentials()
         # Only root should have read access to the 10-ssl-keys.try
         # See https://github.com/modoboa/modoboa/issues/2570
         utils.exec_cmd("chmod 600 /etc/dovecot/conf.d/10-ssl-keys.try")
@@ -356,6 +374,10 @@ class Dovecot(base.Installer):
         if not self.sharing_enabled and os.path.isfile(acl_conf):
             # Sharing has been disabled since a previous run
             os.remove(acl_conf)
+        last_login_conf = f"{self.config_dir}/conf.d/15-last-login.conf"
+        if not self.last_login_plugin and os.path.isfile(last_login_conf):
+            # Modoboa has been downgraded since a previous run
+            os.remove(last_login_conf)
         system.add_user_to_group(self.mailboxes_owner, "dovecot")
         # Runs a Modoboa worker
         system.add_user_to_group(self.mailboxes_owner, SECRETS_GROUP)

@@ -71,3 +71,17 @@ map {
     from_user = $from
   }
 }
+
+# Last IMAP/POP3 logins (15-last-login.conf). Table created by Modoboa.
+map {
+  pattern = shared/last-login/$service/$remote_ip/$user
+  table = core_maillogin
+  value_field = last_access
+  value_type = uint
+
+  fields {
+    service = $service
+    remote_ip = $remote_ip
+    username = $user
+  }
+}
