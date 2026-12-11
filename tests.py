@@ -645,7 +645,9 @@ class AutoconfigTestCase(unittest.TestCase):
         self.assertIn(
             "ssl_certificate /etc/letsencrypt/live/autoconfig.example.test/"
             "fullchain.pem;", content)
-        self.assertIn("autodiscover/autodiscover.xml", content)
+        self.assertIn(
+            "location ~* ^/autodiscover/autodiscover\\.xml$ {\n"
+            "        rewrite ^ /autodiscover/autodiscover.xml break;", content)
         self.chmod.assert_called_once_with(
             "/etc/letsencrypt/renewal-hooks/deploy/reload-services.sh", 0o755)
 
