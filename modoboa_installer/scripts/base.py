@@ -177,10 +177,10 @@ class Installer:
                 dst = os.path.join(self.config_dir, dst)
             utils.copy_from_template(src, dst, context)
 
-    def protect_file(self, path, group, mode=0o640):
+    def protect_file(self, path, group, mode=0o640, owner="root"):
         """Keep a file holding secrets away from other local users."""
         if os.path.isfile(path):
-            shutil.chown(path, "root", group)
+            shutil.chown(path, owner, group)
             os.chmod(path, mode)
 
     def backup(self, path):

@@ -213,6 +213,7 @@ class Dovecot(base.Installer):
                 "modoboa_dbname": self.config.get("modoboa", "dbname"),
                 "modoboa_dbuser": self.config.get("modoboa", "dbuser"),
                 "modoboa_dbpassword": self.config.get("modoboa", "dbpassword"),
+                "modoboa_dbcredentials": self.db_credentials_path,
                 "modoboa_2_2_or_greater": "" if self.modoboa_2_2_or_greater else "#",
                 "not_modoboa_2_2_or_greater": (
                     "" if not self.modoboa_2_2_or_greater else "#"
@@ -280,6 +281,23 @@ class Dovecot(base.Installer):
         for fname in files:
             self.protect_file(os.path.join(self.config_dir, fname), group)
 
+    @property
+    def db_credentials_path(self):
+        """File holding the password used by the postlogin script."""
+        return os.path.join(self.config.get("modoboa", "home_dir"),
+                            self.backend.credentials_file)
+
+    def _install_db_credentials(self):
+        """Let the postlogin script reach the database, even remote."""
+        path = self.backend.write_credentials_file(
+            self.config.get("modoboa", "home_dir"),
+            self.config.get("modoboa", "dbname"),
+            self.config.get("modoboa", "dbuser"),
+            self.config.get("modoboa", "dbpassword"))
+        user = self.config.get("modoboa", "user")
+        # Both clients ignore it unless only its owner can read it
+        self.protect_file(path, user, 0o600, owner=user)
+
     def post_run(self):
         """Additional tasks."""
         if self.version == "2.3" and self.dbengine == "postgres":
@@ -304,11 +322,7 @@ class Dovecot(base.Installer):
                 utils.copy_file(f, "{}/conf.d".format(self.config_dir))
         # Make postlogin script executable
         utils.exec_cmd("chmod +x /usr/local/bin/postlogin.sh")
-        if self.dbengine == "mysql":
-            # This variant holds the database password
-            self.protect_file(
-                "/usr/local/bin/postlogin.sh",
-                self.config.get("modoboa", "user"), 0o750)
+        self._install_db_credentials()
         # Only root should have read access to the 10-ssl-keys.try
         # See https://github.com/modoboa/modoboa/issues/2570
         utils.exec_cmd("chmod 600 /etc/dovecot/conf.d/10-ssl-keys.try")

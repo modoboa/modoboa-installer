@@ -15,6 +15,7 @@ LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 class Database:
     """Common database backend."""
 
+    credentials_file: Optional[str] = None
     default_port: Optional[int] = None
     packages: Optional[list[str]] = None
     service: Optional[str] = None
@@ -34,10 +35,20 @@ class Database:
         package.backend.install_many(self.packages)
         system.enable_and_start_service(self.service)
 
+    def write_credentials_file(self, directory, dbname, dbuser, dbpassword):
+        """Write where the client finds the password, return the path."""
+        path = os.path.join(directory, self.credentials_file)
+        # Never readable by others, not even before the caller chowns it
+        with open(path, "w", opener=lambda p, f: os.open(p, f, 0o600)) as fp:
+            fp.write(self._credentials(dbname, dbuser, dbpassword))
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+        return path
+
 
 class PostgreSQL(Database):
     """Postgres."""
 
+    credentials_file = ".pgpass"
     default_port = 5432
     packages = ["postgresql", "postgresql-server-dev-all"]
     service = "postgresql"
@@ -110,17 +121,18 @@ class PostgreSQL(Database):
             right.upper(), table, user)
         self._exec_query(query, dbname=dbname)
 
+    def _credentials(self, dbname, dbuser, dbpassword):
+        """Content of a .pgpass file."""
+        dbpassword = dbpassword.replace("\\", "\\\\").replace(":", "\\:")
+        return "{}:{}:{}:{}:{}\n".format(
+            self.dbhost, self.dbport, dbname, dbuser, dbpassword)
+
     def _setup_pgpass(self, dbname, dbuser, dbpasswd):
         """Setup .pgpass file."""
         if self._pgpass_done:
             return
         pw = pwd.getpwnam(self.dbuser)
-        target = os.path.join(pw[5], ".pgpass")
-        with open(target, "w") as fp:
-            fp.write("{}:*:{}:{}:{}\n".format(
-                self.dbhost, dbname, dbuser, dbpasswd))
-        mode = stat.S_IRUSR | stat.S_IWUSR
-        os.chmod(target, mode)
+        target = self.write_credentials_file(pw[5], dbname, dbuser, dbpasswd)
         os.chown(target, pw[2], pw[3])
         self._pgpass_done = True
 
@@ -143,9 +155,15 @@ class PostgreSQL(Database):
 class MySQL(Database):
     """MySQL backend."""
 
+    credentials_file = ".my.cnf"
     default_port = 3306
     packages = ["mariadb-server", "libmariadb-dev"]
     service = "mariadb"
+
+    def _credentials(self, dbname, dbuser, dbpassword):
+        """Content of an option file: the rest is on the command line."""
+        dbpassword = dbpassword.replace("\\", "\\\\").replace('"', '\\"')
+        return f'[client]\npassword="{dbpassword}"\n'
 
     def _get_env(self, password):
         """Return the environment giving a password to mysql commands."""
