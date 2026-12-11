@@ -262,7 +262,9 @@ def main(input_args):
         if config.getboolean("database", "install"):
             database.get_backend(config).install_package()
         ssl_backend = ssl.get_backend(config)
-        if ssl_backend and not args.upgrade:
+        if args.upgrade:
+            ssl_backend.upgrade_cert()
+        else:
             ssl_backend.generate_cert()
         for appname in PRIMARY_APPS + antispam_apps:
             scripts.install(appname, config, args.upgrade, args.restore)

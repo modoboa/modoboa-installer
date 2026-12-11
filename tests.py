@@ -671,6 +671,35 @@ class AutoconfigTestCase(unittest.TestCase):
             "ssl_certificate /etc/letsencrypt/live/mail.example.test/"
             "fullchain.pem;", self.render_autoconfig_vhost())
 
+    @patch("modoboa_installer.utils.printcolor")
+    @patch("modoboa_installer.utils.exec_cmd", return_value=(0, ""))
+    def test_upgrade_adds_missing_autoconfig_cert(self, exec_cmd, _print):
+        from modoboa_installer import ssl
+
+        with patch("modoboa_installer.ssl.os.path.exists",
+                   return_value=False):
+            backend = ssl.get_backend(self.config)
+        # certbot created the directory
+        with patch("modoboa_installer.ssl.os.path.exists",
+                   return_value=True):
+            backend.upgrade_cert()
+        exec_cmd.assert_called_once()
+        self.assertIn(
+            "certbot certonly -n --nginx --cert-name autoconfig.example.test",
+            exec_cmd.call_args[0][0])
+        self.assertEqual(
+            self.config.get("general", "autoconfig_tls_cert_file"),
+            "/etc/letsencrypt/live/autoconfig.example.test/fullchain.pem")
+
+    @patch("modoboa_installer.utils.exec_cmd")
+    def test_upgrade_keeps_existing_autoconfig_cert(self, exec_cmd):
+        from modoboa_installer import ssl
+
+        with patch("modoboa_installer.ssl.os.path.exists",
+                   return_value=True):
+            ssl.get_backend(self.config).upgrade_cert()
+        exec_cmd.assert_not_called()
+
     def test_autoconfig_vhost_serves_no_files(self):
         content = self.render_autoconfig_vhost()
         self.assertNotIn("root ", content)
