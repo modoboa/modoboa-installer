@@ -33,6 +33,10 @@ service imap-login {
 
   # If you set service_count=0, you probably need to grow this.
   #vsz_limit = $default_vsz_limit
+
+  # Each TLS connection keeps its login process alive: match the imap/pop3
+  # process_limit instead of the default 100 (#111).
+  process_limit = 1024
 }
 
 service pop3-login {
@@ -43,6 +47,10 @@ service pop3-login {
     #port = 995
     #ssl = yes
   }
+
+  # Each TLS connection keeps its login process alive: match the imap/pop3
+  # process_limit instead of the default 100 (#111).
+  process_limit = 1024
 }
 
 service lmtp {
