@@ -149,6 +149,9 @@ smtpd_recipient_restrictions =
       reject_non_fqdn_recipient
       reject_non_fqdn_helo_hostname
 
+# Sending limits: counters are only updated once the message is accepted
+smtpd_end_of_data_restrictions = check_policy_service inet:127.0.0.1:9999
+
 ## Postcreen settings
 #
 %{rspamd_disabled}postscreen_access_list =
