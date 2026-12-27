@@ -99,6 +99,13 @@ It will automatically install latest versions of modoboa and its plugins.
    updated. Migrate your installation as described in the Modoboa
    upgrade notes before enabling it.
 
+.. note::
+
+   New installations warn users by email when their mailbox reaches
+   80%, 90% and 95% of its quota (``quota_warnings`` option of the
+   ``[dovecot]`` section). It is disabled when an existing
+   configuration file is updated: set it to ``true`` to enable it.
+
 Backup mode
 ===========
 
