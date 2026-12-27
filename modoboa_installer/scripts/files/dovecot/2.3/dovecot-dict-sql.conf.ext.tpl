@@ -1,4 +1,5 @@
-connect = host=%dbhost port=%dbport dbname=%modoboa_dbname user=%modoboa_dbuser password=%modoboa_dbpassword
+# A single connection: quota warnings read the usage right after its update
+connect = host=%dbhost port=%dbport dbname=%modoboa_dbname user=%modoboa_dbuser password=%modoboa_dbpassword maxconns=1
 
 # CREATE TABLE quota (
 #   username varchar(100) not null,

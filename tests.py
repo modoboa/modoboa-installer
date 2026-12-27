@@ -1831,6 +1831,32 @@ class DatabaseTestCase(unittest.TestCase):
         self.assertIn("/etc/dovecot/conf.d/15-last-login.conf", removed[False])
         self.assertNotIn("/usr/local/bin/postlogin.sh", removed[False])
 
+    def test_dovecot_quota_warnings(self):
+        """Disabling the warnings removes their files."""
+        from modoboa_installer.scripts.dovecot import Dovecot
+
+        script = "/usr/local/bin/quota-warning.sh"
+        conf = "/etc/dovecot/conf.d/91-quota-warning.conf"
+        dovecot = Dovecot(self.config, False, None)
+        dovecot._version = "2.4"
+        dovecot._sharing_enabled = True
+        dovecot._last_login_plugin = True
+        dovecot.mailboxes_owner = "vmail"
+        for enabled in [True, False]:
+            self.config.set("dovecot", "quota_warnings", str(enabled))
+            with patch("modoboa_installer.utils.copy_file") as copy_file, \
+                    patch("modoboa_installer.utils.exec_cmd"), \
+                    patch("modoboa_installer.system.add_user_to_group"), \
+                    patch.object(dovecot, "protect_file"), \
+                    patch("os.path.isfile", return_value=True), \
+                    patch("os.remove") as remove:
+                dovecot.post_run()
+            copied = [call[0][1] for call in copy_file.call_args_list]
+            removed = [call[0][0] for call in remove.call_args_list]
+            self.assertEqual(script in copied, enabled)
+            self.assertEqual(script in removed, not enabled)
+            self.assertEqual(conf in removed, not enabled)
+
 
 class DistributionTestCase(unittest.TestCase):
     """The supported distributions are detected from /etc/os-release."""
@@ -1930,6 +1956,14 @@ class SettingsTestCase(unittest.TestCase):
         self.assertNotIn("spam-to-junk.sieve", files)
         # It also configures users' Sieve scripts
         self.assertIn("90-sieve.conf", files)
+
+    def test_quota_warnings(self):
+        self.assertIn("91-quota-warning.conf", self.get_dovecot_files())
+        self.config.set("dovecot", "quota_warnings", "false")
+        self.assertNotIn("91-quota-warning.conf", self.get_dovecot_files())
+        # Configuration file not updated yet
+        self.config.remove_option("dovecot", "quota_warnings")
+        self.assertNotIn("91-quota-warning.conf", self.get_dovecot_files())
 
     def get_nginx_extra_config(self):
         from modoboa_installer.scripts.nginx import Nginx
@@ -2453,6 +2487,7 @@ class DryRunTestCase(unittest.TestCase):
             sys.stdout.getvalue())
         expected = [
             "etc/postfix/main.cf",
+            "etc/dovecot/conf.d/91-quota-warning.conf",
             "etc/dovecot/conf.d/auth-sql.conf.ext" if dovecot == "2.4.1"
             else "etc/dovecot/dovecot-sql.conf.ext",
             "etc/amavis/conf.d/50-user" if antispam == "amavis"

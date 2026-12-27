@@ -107,6 +107,12 @@ class Dovecot(base.Installer):
         return self._sharing_enabled
 
     @property
+    def quota_warnings(self) -> bool:
+        """Warn users by email when their mailbox is almost full."""
+        return self.config.getboolean(
+            "dovecot", "quota_warnings", fallback=False)
+
+    @property
     def last_login_plugin(self) -> bool:
         """Dovecot writes the last logins to a table of Modoboa >= 2.14.1."""
         if not hasattr(self, "_last_login_plugin"):
@@ -169,6 +175,10 @@ class Dovecot(base.Installer):
         if self.sharing_enabled:
             _config_files.append(
                 f"{self.version}/conf.d/15-acl.conf=conf.d/15-acl.conf"
+            )
+        if self.quota_warnings:
+            _config_files.append(
+                f"{self.version}/conf.d/91-quota-warning.conf=conf.d/91-quota-warning.conf"
             )
 
         return _config_files
@@ -378,6 +388,17 @@ class Dovecot(base.Installer):
         if not self.last_login_plugin and os.path.isfile(last_login_conf):
             # Modoboa has been downgraded since a previous run
             os.remove(last_login_conf)
+        quota_script = "/usr/local/bin/quota-warning.sh"
+        if self.quota_warnings:
+            # Copied as is (not rendered) to keep the shebang on first line
+            utils.copy_file(self.get_file_path("quota-warning.sh"), quota_script)
+            utils.exec_cmd(f"chmod 755 {quota_script}")
+        else:
+            # Warnings may have been disabled since a previous run
+            for path in [f"{self.config_dir}/conf.d/91-quota-warning.conf",
+                         quota_script]:
+                if os.path.isfile(path):
+                    os.remove(path)
         system.add_user_to_group(self.mailboxes_owner, "dovecot")
         # Runs a Modoboa worker
         system.add_user_to_group(self.mailboxes_owner, SECRETS_GROUP)

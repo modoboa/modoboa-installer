@@ -393,6 +393,12 @@ ConfigDictTemplate = [
                 "default": "true",
                 "upgrade_default": "false",
             },
+            {
+                # Emails sent to users when their mailbox is almost full
+                "option": "quota_warnings",
+                "default": "true",
+                "upgrade_default": "false",
+            },
         ]
     },
     {
